@@ -1,5 +1,7 @@
 # Hydrology Cartagena — Sentinel-2 Water Detection & Spatial Analysis
 
+[English](README.md) | [Español](README.es.md)
+
 Repository: [JuanDRoy/hydrology_cartagena](https://github.com/JuanDRoy/hydrology_cartagena.git)
 
 **Overall Progress:** 50% — Weeks 1 and 2 of 4 completed
