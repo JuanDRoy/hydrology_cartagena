@@ -1,0 +1,5 @@
+{
+  "B03": {"offset": -1000, "cuantizacion": 10000},
+  "B08": {"offset": -1000, "cuantizacion": 10000},
+  "B11": {"offset": -1000, "cuantizacion": 10000}
+}

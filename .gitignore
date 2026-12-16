@@ -1,0 +1,27 @@
+# Entornos virtuales
+.hidrologia_1/
+.venv/
+venv/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.ipynb_checkpoints/
+
+# Datos crudos e intermedios
+data/raw/
+data/interim/
+
+# Datos procesados: ignorar todo excepto las figuras PNG de reportes
+data/processed/*
+!data/processed/reportes/
+data/processed/reportes/*
+!data/processed/reportes/*.png
+
+# VS Code
+.vscode/
+
+# Secretos y logs
+.env
+*.log

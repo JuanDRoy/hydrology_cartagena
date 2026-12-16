@@ -1,0 +1,27 @@
+proyecto:
+  nombre: cartagena-hidrologia
+  crs_trabajo: EPSG:32618     # UTM 18N, métrico, para derivar pendiente después
+  crs_salida: EPSG:4326       # EPSG:4326 para STAC y PostGIS
+
+area:
+  bbox: [-75.55, 10.30, -75.40, 10.45]  # [oeste, sur, este, norte] en EPSG:4326
+
+sentinel2:
+  coleccion: sentinel-2-l2a
+  fecha_inicio: "2024-01-01"
+  fecha_fin: "2024-03-01"
+  nubosidad_max: 15
+  bandas:
+    verde: B03
+    nir:   B08
+    swir1: B11
+
+stac:
+  endpoint: "https://planetarycomputer.microsoft.com/api/stac/v1/search"
+  limit: 100
+
+rutas:
+  raw:       data/raw
+  interim:   data/interim
+  processed: data/processed
+  metadatos: data/raw/metadatos

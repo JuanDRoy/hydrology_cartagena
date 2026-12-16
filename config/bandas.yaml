@@ -1,0 +1,12 @@
+# Valores tipicos de processing baseline 04.00 (PB>=04.00, desde 2022-01-25).
+# DEBEN reemplazarse por los que se lean del MTD_MSIL2A.xml de cada escena.
+# Fuente: ESA, Sentinel-2 Level-2A Processing Baseline 04.00.
+B03:
+  offset: -1000
+  cuantizacion: 10000
+B08:
+  offset: -1000
+  cuantizacion: 10000
+B11:
+  offset: -1000
+  cuantizacion: 10000
