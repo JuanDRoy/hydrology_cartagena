@@ -28,8 +28,8 @@ def main() -> None:
     print("Shape comun:", nd20.shape)
 
     # Umbrales candidatos
-    thr_ndwi = 0.05
-    thr_mndwi = 0.10
+    thr_ndwi = 0.07  #
+    thr_mndwi = 0.10  #
 
     mask_ndwi = nd20 > thr_ndwi
     mask_mndwi = mn20 > thr_mndwi

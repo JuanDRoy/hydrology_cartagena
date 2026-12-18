@@ -1,9 +1,10 @@
 # Hidrología Cartagena — Detección de Agua con Sentinel-2 y Análisis Espacial
 
 [English](README.md) | [Español](README.es.md)
+
 Repositorio: [JuanDRoy/hydrology_cartagena](https://github.com/JuanDRoy/hydrology_cartagena.git)
 
-**Progreso global:** 50% — Semanas 1 y 2 de 4 completadas
+**Progreso global:** 56% — Semanas 1 y 2 completadas; Semana 3 en curso
 
 ---
 
@@ -15,7 +16,7 @@ Detección, cuantificación física y análisis espacial de fuentes hídricas en
 
 ## 2. Principio de diseño — Sin cajas negras
 
-Toda transformación de valores de píxel (corrección radiométrica, índices espectrales, agregación espacial, proyección cartográfica, umbralización, vectorización y derivadas topográficas) está implementada en `src/` a partir de literatura primaria y ecuaciones documentadas.
+Toda transformación de valores de píxel (corrección radiométrica, índices espectrales, agregación espacial, proyección cartográfica, umbralización, filtrado secuencial, vectorización y derivadas topográficas) está implementada en `src/` y `scripts/` a partir de literatura primaria y ecuaciones documentadas.
 
 Las librerías externas se restringen a transporte de bytes, deserialización de formato, render y protocolo de base de datos:
 
@@ -39,7 +40,7 @@ Las librerías externas se restringen a transporte de bytes, deserialización de
 
 - **Fuente:** STAC de Microsoft Planetary Computer (`sentinel-2-l2a`).
 - **Escena:** `S2A_MSIL2A_20240301T153631_R068_T18PVS_20240301T221113`.
-- **Bandas:** `B03` (verde, 560 nm, 10 m), `B08` (NIR, 842 nm, 10 m), `B11` (SWIR1, 1610 nm, 20 m).
+- **Bandas:** `B03` (verde, 560 nm, 10 m), `B04` (rojo, 665 nm, 10 m), `B08` (NIR, 842 nm, 10 m), `B11` (SWIR1, 1610 nm, 20 m).
 - **Por qué STAC REST directo con `requests` en lugar de GEE o `pystac-client`:** evita cuotas de ejecución en nube y reducciones opacas del servidor; los COG crudos y su metadato radiométrico exacto (`MTD_MSIL2A.xml`) se descargan localmente.
 - **Requisito RFC 3339 en `datetime`:** Planetary Computer STAC devuelve 0 escenas con fechas simples (`2024-01-01/2024-03-01`); se generan marcas UTC completas (`2024-01-01T00:00:00Z/2024-03-01T23:59:59Z`).
 - **Firma SAS:** los assets exigen solicitar un token SAS explícito (`/api/sas/v1/sign?href=...`) antes de descargar los COG por streaming.
@@ -75,7 +76,7 @@ MNDWI = (B03 - B11) / (B03 + B11)    Xu (2006)
 
 ### 3.5 Alineación espacial y grilla canónica de 20 m
 
-- `B03` y `B08` son de 10 m (`10980 × 10980`); `B11` es de 20 m (`5490 × 5490`).
+- `B03`, `B04` y `B08` son de 10 m (`10980 × 10980`); `B11` es de 20 m (`5490 × 5490`).
 - **Por qué agregar reflectancias de 10 m con promedio de bloques 2×2 antes de calcular el cociente** en lugar de:
   1. *remuestrear B11 a 10 m:* sintetizaría valores SWIR1 interpolados inexistentes en la malla del sensor;
   2. *agregar NDWI 10 m a 20 m:* el promedio de cocientes no lineales no equivale al cociente de reflectancias promediadas e introduce sesgo en bordes agua-tierra.
@@ -92,7 +93,21 @@ MNDWI = (B03 - B11) / (B03 + B11)    Xu (2006)
 - Los umbrales se eligen a partir de los valles de histogramas finos sobre el bbox de Cartagena, no por una constante global arbitraria.
 - **Umbral primario de producción:** `MNDWI > 0.10`.
 - **Umbral de validación:** `NDWI > 0.05`.
+- **Inspección continua sin umbral:** las distribuciones marginales y conjuntas de NDWI/MNDWI muestran dos lóbulos bien separados (tierra/urbano vs agua). Los píxeles por encima de 0.10 representan el 23.0% (NDWI) y el 23.3% (MNDWI) del bbox, confirmando que MNDWI no omite agua turbia.
 - **Límites de sensibilidad:** máscaras combinadas `AND` y `OR`.
+
+### 3.8 Filtrado secuencial (Vegetación -> Urbano -> Agua) y límite de resolución para ríos
+
+Para aislar el agua de otras coberturas a 10 m sin aplicar umbrales arbitrarios sobre las bandas crudas, se implementó un filtro secuencial mutuamente excluyente:
+
+1. **Vegetación:** `NDVI = (B08 - B04) / (B08 + B04)`, `NDVI > 0.20`.
+   Los píxeles clasificados como vegetación se eliminan de las copias de trabajo (`NaN`).
+2. **Urbano:** `NDBI = (B11 - B08) / (B11 + B08)`, `NDBI > 0.10`, evaluado únicamente sobre píxeles no vegetación.
+   Guarda: un píxel no se elimina como urbano si `NDWI_raw > 0` (evita borrar agua por mezcla del bloque de 20 m de B11 con edificios adyacentes).
+3. **Agua:** `NDWI = (B03 - B08) / (B03 + B08)`, `NDWI > 0.00`, evaluado únicamente sobre los píxeles restantes.
+
+- **Por qué NDBI usa SWIR1 y NIR:** las superficies urbanas (concreto, asfalto, techos) no emiten en las bandas ópticas/NIR; reflejan relativamente más en SWIR1 (1610 nm) que en NIR (842 nm), mientras que la vegetación refleja fuertemente en NIR y absorbe SWIR1. La emisión térmica corresponde a B10 (TIR), no utilizada aquí.
+- **Limitación física conocida para ríos estrechos:** los ríos pequeños, caños y canales rodeados de vegetación de ribera no pueden detectarse de forma fiable con este método. A 10 m de resolución espacial (y 20 m en SWIR1), un cauce de 5–20 m de ancho ocupa solo una fracción del píxel; su reflectancia se mezcla con la vegetación circundante. Como el filtro de vegetación actúa primero, los píxeles mixtos río–vegetación tienen NDVI alto y se eliminan, mientras que MNDWI/NDWI quedan diluidos por debajo del umbral. Recuperar estos cauces requeriría una resolución espacial más fina o desmezclado dirigido, fuera del alcance nativo de Sentinel-2.
 
 ---
 
@@ -148,6 +163,12 @@ MNDWI = (B03 - B11) / (B03 + B11)    Xu (2006)
 
 ![Histograma fino NDWI](data/processed/reportes/S2A_MSIL2A_20240301T153631_R068_T18PVS_20240301T221113_NDWI_hist_fino.png)
 
+**Diagnóstico continuo NDWI/MNDWI y filtrado secuencial (Semana 3, 10 m)**
+
+![Índices continuos](data/processed/reportes/S2A_MSIL2A_20240301T153631_R068_T18PVS_20240301T221113_indices_continuous.png)
+
+![Filtrado secuencial superpuesto](data/processed/reportes/S2A_MSIL2A_20240301T153631_R068_T18PVS_20240301T221113_landcover_filtered_10m.png)
+
 ---
 
 ## 6. Estructura del repositorio
@@ -166,19 +187,19 @@ hydrology_cartagena/
 │   ├── preprocess/              # metadata.py, radiometria.py, alineacion.py, proyeccion.py
 │   ├── indices/                 # difference.py, water.py
 │   ├── terrain/                 # Semana 4: pendiente/aspecto/hillshade
-│   ├── vectorize/               # Semana 3: area_por_pixeles, marching_squares
-│   ├── db/                      # Semana 3: conexión y carga a PostGIS
+│   ├── vectorize/               # area_por_pixeles.py, marching_squares.py (S3)
+│   ├── db/                      # conexión y carga a PostGIS (S3)
 │   └── viz/                     # Render
 ├── sql/
 │   ├── 00_extensions.sql        # postgis, postgis_raster
 │   ├── 01_schema.sql            # escenas, assets
 │   ├── 02_indexes.sql           # índices GiST y btree
 │   └── queries/
-├── scripts/                     # Pruebas de humo y scripts ejecutables
-├── tests/                       # Suite unittest (16 tests)
+├── scripts/                     # Pruebas de humo, diagnósticos y scripts ejecutables
+├── tests/                       # Suite unittest (16 tests + tests de área)
 ├── notebooks/
 ├── requirements.txt
-└── README.es.md
+└── README.md
 ```
 
 ---
@@ -245,7 +266,7 @@ python -m unittest discover -s tests -v
 |---|---|---|---|
 | **Semana 1** | Adquisición cruda (STAC, TIFF, tags GeoTIFF) y esquema base PostGIS | Completada | 100% |
 | **Semana 2** | Parser XML de metadatos, radiometría, NDWI/MNDWI, alineación 2×2, proyección UTM, recorte de Cartagena y validación | Completada | 100% |
-| **Semana 3** | Máscara binaria, área por píxeles, marching squares propia, exportación WKT/GeoJSON, tabla `cuerpos_agua` y carga a PostGIS | Planificada | 0% |
+| **Semana 3** | Máscara binaria, área por píxeles, filtrado secuencial, marching squares propia, exportación WKT/GeoJSON, tabla `cuerpos_agua` y carga a PostGIS | En curso | 25% |
 | **Semana 4** | DEM ALOS PALSAR 12.5 m, pendiente/aspecto/hillshade Horn (1981) y Zevenbergen–Thorne (1987), validación cruzada vs `ST_Slope` de PostGIS, reporte final | Planificada | 0% |
 
 ### Lista detallada
@@ -264,7 +285,8 @@ python -m unittest discover -s tests -v
   - [x] Proyección manual WGS 84 -> UTM 18N (`src/preprocess/proyeccion.py`)
   - [x] Recorte alineado a píxeles pares, valles de histograma, validación IoU 0.972
 - [ ] **Semana 3 — Vectorización y carga a PostGIS**
-  - [ ] Máscara binaria `MNDWI > 0.10` y módulo de área por píxeles (`src/vectorize/area_por_pixeles.py`)
+  - [x] Máscara binaria `MNDWI > 0.10` y módulo de área por píxeles (`src/vectorize/area_por_pixeles.py`, unidades SI)
+  - [x] Verificación continua NDWI/MNDWI sin umbral y diagnóstico de filtrado secuencial (superposición NDVI/NDBI/NDWI a 10 m)
   - [ ] Marching squares propia (`src/vectorize/marching_squares.py`) validada contra `skimage` solo en tests
   - [ ] Exportación de polígonos en UTM 18N (WKT/GeoJSON) y carga en `cuerpos_agua` (`GEOMETRY(MULTIPOLYGON, 32618)`)
   - [ ] Consultas SQL espaciales y validación cruzada área vector vs píxeles
